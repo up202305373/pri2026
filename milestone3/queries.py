@@ -4,6 +4,10 @@ import json
 import urllib.parse
 import urllib.request
 from sentence_transformers import SentenceTransformer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from prepare_solr import CHUNKS_PER_REVIEW
+
 MODEL = SentenceTransformer("all-MiniLM-L6-v2")
 
 SETUPS = {
@@ -14,6 +18,11 @@ SETUP = sys.argv[1] if len(sys.argv) > 1 else None
 if SETUP not in SETUPS:
     sys.exit(f"usage: queries.py {{{', '.join(SETUPS)}}}")
 OUT_DIR = f"milestone3/results/{SETUP}"
+
+RESULTS = 30
+TOP_K = CHUNKS_PER_REVIEW * RESULTS
+RERANK_DOCS = TOP_K
+RERANK_WEIGHT = 0.2
 
 QUERIES = [
     # ========== SEARCH SCENARIO 1 ==========
@@ -73,14 +82,25 @@ def embed(text):
     vec = MODEL.encode(text, normalize_embeddings=True)
     return "[" + ",".join(f"{x:.8f}" for x in vec) + "]"
 
+def phrase_query(text):
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f'review:"{escaped}"'
+
 def run(query, setup):
     cfg = SETUPS[setup]
     vector = embed(query["q"])
     params = {
-        "q": f"{{!knn f=review_vector topK={30}}}{vector}",
+        "q": f"{{!knn f=review_vector topK={TOP_K}}}{vector}",
         "fq": "doc_type:review",
-        "rows": 30,
-        "fl": "id,name,App_ID,source,review,score",
+        "rows": RESULTS,
+        "fl": "id,review_id,name,App_ID,source,review,score",
+        "group": "true",
+        "group.field": "review_id",
+        "group.limit": 1,
+        "group.sort": "score desc",
+        "group.main": "true",
+        "rq": f"{{!rerank reRankQuery=$rerankQuery reRankDocs={RERANK_DOCS} reRankWeight={RERANK_WEIGHT}}}",
+        "rerankQuery": phrase_query(query["q"]),
         "wt": "json",
         **cfg["params"],
     }
@@ -96,7 +116,7 @@ if __name__ == "__main__":
     dump = open(os.path.join(OUT_DIR, "dump.txt"), "w", encoding="utf-8")
     qrels = open(os.path.join(OUT_DIR, "qrels.txt"), "w", encoding="utf-8")
     results = open(os.path.join(OUT_DIR, "results.txt"), "w", encoding="utf-8")
-    dump.write(f"# model={"all-MiniLM-L6-v2"} score=cosine_similarity top_k={30}\n")
+    dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id rerank_weight={RERANK_WEIGHT}\n")
 
     for query in QUERIES:
         resp = run(query, SETUP)
@@ -105,10 +125,11 @@ if __name__ == "__main__":
         print(header)
         for rank, doc in enumerate(resp["docs"], start=1):
             label = doc.get("review") or doc.get("name", "")
-            results.write(f"{query['id']} Q0 {doc['id']} {rank} {doc.get("score", 0):.6f} {SETUP}\n")
-            qrels.write(f"{query['id']} 0 {doc['id']} N\n")
-            dump.write(f"{rank}\t{doc.get("score", 0):.6f}\t{doc['id']}\t{doc.get('source', '')}\t{doc.get('name', '')}\t{str(label).replace("\n", " ")}\n")
-            print(f"{rank:>3}  {doc.get("score", 0):.4f}  {doc['id']:<16} {str(label).replace("\n", " ")[:100]}")
+            docid = doc.get("review_id", doc["id"])
+            results.write(f"{query['id']} Q0 {docid} {rank} {doc.get("score", 0):.6f} {SETUP}\n")
+            qrels.write(f"{query['id']} 0 {docid} N\n")
+            dump.write(f"{rank}\t{doc.get("score", 0):.6f}\t{docid}\t{doc.get('source', '')}\t{doc.get('name', '')}\t{str(label).replace("\n", " ")}\n")
+            print(f"{rank:>3}  {doc.get("score", 0):.4f}  {docid:<16} {str(label).replace("\n", " ")[:100]}")
 
     dump.close()
     qrels.close()

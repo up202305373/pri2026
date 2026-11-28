@@ -259,6 +259,14 @@
     },
   {
     "add-field": {
+      "name": "review_id",
+      "type": "string",
+      "stored": true,
+      "indexed": true
+      }
+    },
+  {
+    "add-field": {
       "name": "post_date", 
       "type": "string", 
       "stored": true, 

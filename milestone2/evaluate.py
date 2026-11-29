@@ -13,7 +13,7 @@ QUERY_IDS = ["S1-a", "S1-b", "S1-c",
              "S3-a", "S3-b", "S3-c"]
 
 def sync_qrels(qrels_path):
-    """Fill qrels.txt from the shared judgements file; leave unjudged docs as N."""
+    """Fill qrels.txt from judgements; add any missing retrieved docs as N."""
     grades = {}
     if os.path.exists(JUDGEMENTS):
         with open(JUDGEMENTS) as f:
@@ -23,6 +23,12 @@ def sync_qrels(qrels_path):
 
     with open(qrels_path) as f:
         entries = [line.split() for line in f if line.strip()]
+
+    with open(JUDGEMENTS, "a") as f:
+        for qid, _, docid, _ in entries:
+            if (qid, docid) not in grades:
+                f.write(f"{qid} 0 {docid} N\n")
+                grades[(qid, docid)] = "N"
 
     with open(qrels_path, "w") as f:
         for qid, _, docid, _ in entries:

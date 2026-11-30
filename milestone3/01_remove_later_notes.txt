@@ -3,7 +3,6 @@ Approaches must be general: same code for all queries, trigger on query type not
 Additional approaches to improve retrieval (one per group member):
 - Relational/predecessor expansion: fixed comparison-term trigger, derive predecessor names from corpus titles (motivation: S3 polarity confusion)
 - Negation-aware ranking: fixed negation rule applied to every review for every query (motivation: "works fine" / "without crashes" in S1 results)
-- Pseudo-relevance feedback: expand any query from its own top-k results (motivation: short queries + 32-token review cap)
 
 Evaluate: top 10 per query, grades 0/1/2 with 2 weighted higher, nDCG@10 + P@10, compare against M3 semantics and M2 baselines.
 

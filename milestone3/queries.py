@@ -20,7 +20,8 @@ if SETUP not in SETUPS:
 OUT_DIR = f"milestone3/results/{SETUP}"
 
 RESULTS = 30
-TOP_K = CHUNKS_PER_REVIEW * RESULTS
+POOL_MULTIPLIER = 5
+TOP_K = CHUNKS_PER_REVIEW * RESULTS * POOL_MULTIPLIER
 RERANK_DOCS = TOP_K
 RERANK_WEIGHT = 0.2
 
@@ -92,13 +93,8 @@ def run(query, setup):
     params = {
         "q": f"{{!knn f=review_vector topK={TOP_K}}}{vector}",
         "fq": "doc_type:review",
-        "rows": RESULTS,
+        "rows": TOP_K,
         "fl": "id,review_id,name,App_ID,source,review,score",
-        "group": "true",
-        "group.field": "review_id",
-        "group.limit": 1,
-        "group.sort": "score desc",
-        "group.main": "true",
         "rq": f"{{!rerank reRankQuery=$rerankQuery reRankDocs={RERANK_DOCS} reRankWeight={RERANK_WEIGHT}}}",
         "rerankQuery": phrase_query(query["q"]),
         "wt": "json",
@@ -116,14 +112,21 @@ if __name__ == "__main__":
     dump = open(os.path.join(OUT_DIR, "dump.txt"), "w", encoding="utf-8")
     qrels = open(os.path.join(OUT_DIR, "qrels.txt"), "w", encoding="utf-8")
     results = open(os.path.join(OUT_DIR, "results.txt"), "w", encoding="utf-8")
-    dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id rerank_weight={RERANK_WEIGHT}\n")
+    dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id(max) rerank_weight={RERANK_WEIGHT}\n")
 
     for query in QUERIES:
         resp = run(query, SETUP)
-        header = f"\n== {query['id']} [{query['scenario']}] q={query['q']!r} found={resp['numFound']}"
+        best = {}
+        for doc in resp["docs"]:
+            docid = doc.get("review_id", doc["id"])
+            if docid not in best or doc["score"] > best[docid]["score"]:
+                best[docid] = doc
+        ranked = sorted(best.values(), key=lambda d: d["score"], reverse=True)[:RESULTS]
+        header = (f"\n== {query['id']} [{query['scenario']}] q={query['q']!r} "
+                  f"found={resp['numFound']} chunks, {len(ranked)} reviews")
         dump.write(header + "\n")
         print(header)
-        for rank, doc in enumerate(resp["docs"], start=1):
+        for rank, doc in enumerate(ranked, start=1):
             label = doc.get("review") or doc.get("name", "")
             docid = doc.get("review_id", doc["id"])
             results.write(f"{query['id']} Q0 {docid} {rank} {doc.get("score", 0):.6f} {SETUP}\n")

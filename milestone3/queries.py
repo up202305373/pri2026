@@ -14,10 +14,6 @@ SETUPS = {
     "semantics": {"core": "games_semantics", "params": {}},
 }
 
-SETUP = sys.argv[1] if len(sys.argv) > 1 else None
-if SETUP not in SETUPS:
-    sys.exit(f"usage: queries.py {{{', '.join(SETUPS)}}}")
-OUT_DIR = f"milestone3/results/{SETUP}"
 
 RESULTS = 30
 POOL_MULTIPLIER = 10
@@ -107,15 +103,31 @@ def run(query, setup):
     except urllib.error.HTTPError as e:
         sys.exit(f"Solr said: {e.read().decode()}")
 
+
+def search(q, setup="semantics", results=RESULTS):
+    resp = run({"q": q}, setup)
+    best = {}
+    for doc in resp["docs"]:
+        docid = doc.get("review_id", doc["id"])
+        if docid not in best or doc["score"] > best[docid]["score"]:
+            best[docid] = doc
+    return sorted(best.values(), key=lambda d: d["score"], reverse=True)[:results]
+
+
 if __name__ == "__main__":
-    os.makedirs(OUT_DIR, exist_ok=True)
-    dump = open(os.path.join(OUT_DIR, "dump.txt"), "w", encoding="utf-8")
-    qrels = open(os.path.join(OUT_DIR, "qrels.txt"), "w", encoding="utf-8")
-    results = open(os.path.join(OUT_DIR, "results.txt"), "w", encoding="utf-8")
+    setup = sys.argv[1] if len(sys.argv) > 1 else None
+    if setup not in SETUPS:
+        sys.exit(f"usage: queries.py {{{', '.join(SETUPS)}}}")
+    out_dir = f"milestone3/results/{setup}"
+
+    os.makedirs(out_dir, exist_ok=True)
+    dump = open(os.path.join(out_dir, "dump.txt"), "w", encoding="utf-8")
+    qrels = open(os.path.join(out_dir, "qrels.txt"), "w", encoding="utf-8")
+    results = open(os.path.join(out_dir, "results.txt"), "w", encoding="utf-8")
     dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id(max) rerank_weight={RERANK_WEIGHT}\n")
 
     for query in QUERIES:
-        resp = run(query, SETUP)
+        resp = run(query, setup)
         best = {}
         for doc in resp["docs"]:
             docid = doc.get("review_id", doc["id"])
@@ -129,10 +141,10 @@ if __name__ == "__main__":
         for rank, doc in enumerate(ranked, start=1):
             label = doc.get("review") or doc.get("name", "")
             docid = doc.get("review_id", doc["id"])
-            results.write(f"{query['id']} Q0 {docid} {rank} {doc.get("score", 0):.6f} {SETUP}\n")
+            results.write(f"{query['id']} Q0 {docid} {rank} {doc.get('score', 0):.6f} {setup}\n")
             qrels.write(f"{query['id']} 0 {docid} N\n")
-            dump.write(f"{rank}\t{doc.get("score", 0):.6f}\t{docid}\t{doc.get('source', '')}\t{doc.get('name', '')}\t{str(label).replace("\n", " ")}\n")
-            print(f"{rank:>3}  {doc.get("score", 0):.4f}  {docid:<16} {str(label).replace("\n", " ")[:100]}")
+            dump.write(f"{rank}\t{doc.get('score', 0):.6f}\t{docid}\t{doc.get('source', '')}\t{doc.get('name', '')}\t{str(label).replace(chr(10), ' ')}\n")
+            print(f"{rank:>3}  {doc.get('score', 0):.4f}  {docid:<16} {str(label).replace(chr(10), ' ')[:100]}")
 
     dump.close()
     qrels.close()

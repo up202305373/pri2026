@@ -9,11 +9,6 @@ SETUPS = {
     "improved": {"core": "games_improved", "params": {}, "slop": 3},
 }
 
-SETUP = sys.argv[1] if len(sys.argv) > 1 else None
-if SETUP not in SETUPS:
-    sys.exit(f"usage: queries.py {{{', '.join(SETUPS)}}}")
-OUT_DIR = f"milestone2/results/{SETUP}"
-
 QUERIES = [
     # ========== SEARCH SCENARIO 1 ==========
     {
@@ -85,20 +80,30 @@ def run(query, setup):
     with urllib.request.urlopen(url) as r:
         return json.load(r)["response"]
 
+
+def search(q, setup="basic", results=30):
+    return run({"q": q, "rows": results}, setup)["docs"]
+
+
 if __name__ == "__main__":
-    os.makedirs(OUT_DIR, exist_ok=True)
-    dump = open(os.path.join(OUT_DIR, "dump.txt"), "w", encoding="utf-8")
-    qrels = open(os.path.join(OUT_DIR, "qrels.txt"), "w", encoding="utf-8")
-    results = open(os.path.join(OUT_DIR, "results.txt"), "w", encoding="utf-8")
+    setup = sys.argv[1] if len(sys.argv) > 1 else None
+    if setup not in SETUPS:
+        sys.exit(f"usage: queries.py {{{', '.join(SETUPS)}}}")
+    out_dir = f"milestone2/results/{setup}"
+
+    os.makedirs(out_dir, exist_ok=True)
+    dump = open(os.path.join(out_dir, "dump.txt"), "w", encoding="utf-8")
+    qrels = open(os.path.join(out_dir, "qrels.txt"), "w", encoding="utf-8")
+    results = open(os.path.join(out_dir, "results.txt"), "w", encoding="utf-8")
 
     for query in QUERIES:
-        resp = run(query, SETUP)
+        resp = run(query, setup)
         header = f"\n== {query['id']} [{query['scenario']}] q={query.get('q', '')!r} found={resp['numFound']}"
         dump.write(header + "\n")
         print(header)
         for rank, doc in enumerate(resp["docs"], start=1):
             label = doc.get("review") or doc.get("name", "")
-            results.write(f"{query['id']} Q0 {doc['id']} {rank} {doc.get('score', 0):.6f} {SETUP}\n")
+            results.write(f"{query['id']} Q0 {doc['id']} {rank} {doc.get('score', 0):.6f} {setup}\n")
             qrels.write(f"{query['id']} 0 {doc['id']} N\n")
             dump.write(f"{rank}\t{doc['score']:.6f}\t{doc['id']}\t{doc.get('source', '')}\t{doc.get('name', '')}\t{str(label).replace(chr(10), ' ')}\n")
             print(f"{doc['id']:<16}{doc.get('score',0):.2f}    {str(label).replace("\n", " ")[:100]}")

@@ -183,14 +183,30 @@ def run(query, setup):
             doc["score"] = negation_score(doc["score"], highlighted, query["q"])
     return response
 
+def group_chunks(docs, mode="sum"):
+    """One doc per review_id: max keeps the best chunk, sum keeps it as the representative but uses the summed chunk score."""
+    grouped = {}
+    totals = {}
+    for doc in docs:
+        docid = doc.get("review_id", doc["id"])
+        score = doc["score"]
+        if docid not in grouped or score > grouped[docid]["score"]:
+            grouped[docid] = dict(doc)
+            totals[docid] = score
+        else:
+            totals[docid] += score
+
+    if mode == "sum":
+        for docid, doc in grouped.items():
+            doc["score"] = totals[docid]
+    elif mode != "max":
+        raise ValueError(f"Unknown group_chunks mode {mode!r}")
+    return list(grouped.values())
+
 def search(q, setup="semantics", results=RESULTS):
     resp = run({"q": q}, setup)
-    best = {}
-    for doc in resp["docs"]:
-        docid = doc.get("review_id", doc["id"])
-        if docid not in best or doc["score"] > best[docid]["score"]:
-            best[docid] = doc
-    return sorted(best.values(), key=lambda d: d["score"], reverse=True)[:results]
+    ranked = group_chunks(resp["docs"])
+    return sorted(ranked, key=lambda d: d["score"], reverse=True)[:results]
 
 if __name__ == "__main__":
     setup = sys.argv[1] if len(sys.argv) > 1 else None
@@ -208,12 +224,7 @@ if __name__ == "__main__":
 
     for query in QUERIES:
         resp = run(query, setup)
-        best = {}
-        for doc in resp["docs"]:
-            docid = doc.get("review_id", doc["id"])
-            if docid not in best or doc["score"] > best[docid]["score"]:
-                best[docid] = doc
-        ranked = sorted(best.values(), key=lambda d: d["score"], reverse=True)[:RESULTS]
+        ranked = sorted(group_chunks(resp["docs"]),key=lambda d: d["score"],reverse=True,)[:RESULTS]
         header = (f"\n== {query['id']} [{query['scenario']}] q={query['q']!r} "
                   f"found={resp['numFound']} chunks, {len(ranked)} reviews")
         dump.write(header + "\n")

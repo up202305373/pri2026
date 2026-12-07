@@ -1,14 +1,21 @@
 import os
+import tempfile
+from collections import defaultdict
+
+import matplotlib.pyplot as plt
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 JUDGEMENTS = os.path.join(BASE, "results", "judgements.txt")
 
-SETUPS = ["semantics", "negation"]
+SETUPS = ["semantics", "negation", "semantics-sum", "negation-sum"]
 
 QUERY_IDS = ["S1-a", "S1-b", "S1-c",
              "S2-a", "S2-b", "S2-c",
              "S3-a", "S3-b", "S3-c"]
 
+IMAGES = os.path.join(BASE, "images")
+PER_QUERY = os.path.join(IMAGES, "per_query")
+K = 30
 
 def sync_qrels(qrels_path):
     """Fill qrels.txt from judgements; add any missing retrieved docs as N."""
@@ -33,11 +40,180 @@ def sync_qrels(qrels_path):
             f.write(f"{qid} 0 {docid} {grades.get((qid, docid), 'N')}\n")
 
 
-# TODO: add graded metrics (nDCG@10, P@10) here.
+def load_trec_format(qrels_path, results_path):
+    qrels = defaultdict(dict)
+    with open(qrels_path) as f:
+        for line in f:
+            qid, _, docid, rel = line.strip().split()
+            if rel == "N":
+                continue
+            qrels[qid][docid] = int(rel)
+
+    results = defaultdict(list)
+    with open(results_path) as f:
+        for line in f:
+            parts = line.strip().split()
+            if len(parts) < 6:
+                continue
+            qid, _, docid, rank, score, _ = parts[:6]
+            results[qid].append((docid, float(score)))
+
+    for qid in results:
+        results[qid].sort(key=lambda x: x[1], reverse=True)
+    return qrels, results
+
+
+def calculate_metrics(qrels, results, k=K):
+    average_precisions = []
+    precisions_at_k = []
+    recall_levels = [x / 10.0 for x in range(11)]
+    interpolated_precisions = {lvl: [] for lvl in recall_levels}
+
+    for qid, docs in results.items():
+        if qid not in qrels:
+            continue
+        # Binary relevance for now; graded weighting comes later.
+        relevant_docs = {docid for docid, rel in qrels[qid].items() if rel > 0}
+        total_rel = len(relevant_docs)
+        if total_rel == 0:
+            continue
+
+        hits = 0
+        ap_sum = 0.0
+        precisions = []
+        recalls = []
+
+        for i, (docid, _) in enumerate(docs):
+            if docid in relevant_docs:
+                hits += 1
+                ap_sum += hits / (i + 1)
+            precisions.append(hits / (i + 1))
+            recalls.append(hits / total_rel)
+            if i + 1 == k:
+                precisions_at_k.append(hits / k)
+
+        if len(docs) < k and len(docs) > 0:
+            precisions_at_k.append(hits / len(docs))
+        average_precisions.append(ap_sum / total_rel)
+
+        for lvl in recall_levels:
+            valid_precs = [p for p, r in zip(precisions, recalls) if r >= lvl]
+            interpolated_precisions[lvl].append(
+                max(valid_precs) if valid_precs else 0.0
+            )
+
+    map_score = (
+        sum(average_precisions) / len(average_precisions)
+        if average_precisions else 0.0
+    )
+    p_at_k = (
+        sum(precisions_at_k) / len(precisions_at_k)
+        if precisions_at_k else 0.0
+    )
+    avg_precisions = [
+        sum(interpolated_precisions[lvl]) / len(interpolated_precisions[lvl])
+        if interpolated_precisions[lvl] else 0.0
+        for lvl in recall_levels
+    ]
+    return map_score, p_at_k, recall_levels, avg_precisions
+
+
+def lines_for(path, qid):
+    with open(path) as f:
+        return [line for line in f if line.split() and line.split()[0] == qid]
+
+
+def collect_ids(path):
+    ids = set()
+    with open(path) as f:
+        for line in f:
+            if line.strip():
+                ids.add(line.split()[0])
+    return ids
+
+
+def query_ids(paths):
+    ids = set()
+    for qrels_path, results_path in paths:
+        ids.update(collect_ids(qrels_path))
+        ids.update(collect_ids(results_path))
+    return [qid for qid in QUERY_IDS if qid in ids] + sorted(ids - set(QUERY_IDS))
+
+
+def plot_pr_curve(recall_levels, curves, output_dir):
+    plt.figure(figsize=(8, 6))
+    for setup, precisions in curves.items():
+        plt.plot(recall_levels, precisions, label=setup, marker="o")
+    plt.title("11-Point Interpolated Precision-Recall Curve")
+    plt.xlabel("Recall")
+    plt.ylabel("Interpolated Precision")
+    plt.legend()
+    plt.grid(True)
+    plt.ylim([0.0, 1.05])
+    plt.xlim([0.0, 1.0])
+    plt.savefig(os.path.join(output_dir, "pr_curve.png"))
+    plt.close()
+
+
+def plot_query_pr(qid, curves, output_dir):
+    plt.figure(figsize=(8, 6))
+    for setup, (recalls, precisions) in curves.items():
+        plt.plot(recalls, precisions, label=setup, marker="o")
+    plt.title(f"11-Point Interpolated PR Curve: {qid}")
+    plt.xlabel("Recall")
+    plt.ylabel("Interpolated Precision")
+    plt.legend()
+    plt.grid(True)
+    plt.ylim([0.0, 1.05])
+    plt.xlim([0.0, 1.0])
+    plt.savefig(os.path.join(output_dir, f"pr_curve_{qid}.png"))
+    plt.close()
+
 
 if __name__ == "__main__":
+    os.makedirs(PER_QUERY, exist_ok=True)
+
+    paths = {}
     for setup in SETUPS:
         d = os.path.join(BASE, "results", setup)
         qrels_path = os.path.join(d, "qrels.txt")
+        results_path = os.path.join(d, "results.txt")
         sync_qrels(qrels_path)
-        print(f"Synced {qrels_path}")
+        paths[setup] = (qrels_path, results_path)
+
+    qids = query_ids(paths.values())
+    curves = {}
+
+    for setup in SETUPS:
+        qrels_path, results_path = paths[setup]
+        curves[setup] = {}
+        for qid in qids:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_qrels = os.path.join(tmp, "qrels.txt")
+                tmp_results = os.path.join(tmp, "results.txt")
+                with open(tmp_qrels, "w") as f:
+                    f.writelines(lines_for(qrels_path, qid))
+                with open(tmp_results, "w") as f:
+                    f.writelines(lines_for(results_path, qid))
+                qrels, res = load_trec_format(tmp_qrels, tmp_results)
+                m, p30, recs, precs = calculate_metrics(qrels, res, k=K)
+            curves[setup][qid] = (recs, precs)
+            print(f"{setup:<14} {qid:<6} AP={m:.4f}  P@{K}={p30:.4f}")
+
+    overall = {}
+    for setup in SETUPS:
+        qrels_path, results_path = paths[setup]
+        qrels, res = load_trec_format(qrels_path, results_path)
+        m, p30, recs, precs = calculate_metrics(qrels, res, k=K)
+        overall[setup] = precs
+        print(f"\n=== {setup} ===")
+        print(f"MAP: {m:.4f}")
+        print(f"P@{K}: {p30:.4f}")
+
+    plot_pr_curve(recs, overall, IMAGES)
+    for qid in qids:
+        plot_query_pr(
+            qid,
+            {setup: curves[setup][qid] for setup in SETUPS},
+            PER_QUERY,
+        )

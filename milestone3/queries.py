@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import re
 import urllib.parse
 import urllib.request
 from sentence_transformers import SentenceTransformer
@@ -12,14 +13,30 @@ MODEL = SentenceTransformer("all-MiniLM-L6-v2")
 
 SETUPS = {
     "semantics": {"core": "games_semantics", "params": {}},
+    "negation": {"core": "games_semantics", "params": {}},
 }
 
+SETUP = sys.argv[1] if len(sys.argv) > 1 else None
+if SETUP not in SETUPS:
+    sys.exit(f"usage: queries.py {{{', '.join(SETUPS)}}}")
+OUT_DIR = f"milestone3/results/{SETUP}"
 
 RESULTS = 30
 POOL_MULTIPLIER = 10
 TOP_K = CHUNKS_PER_REVIEW * RESULTS * POOL_MULTIPLIER
 RERANK_DOCS = TOP_K
 RERANK_WEIGHT = 0.1
+
+NEGATION_WINDOW = 3
+NEGATION_PENALTY = 0.25
+NEGATIONS = {
+    "not", "no", "never", "none", "nothing", "neither", "nor", "without",
+    "cannot", "cant", "wont", "doesnt", "dont", "didnt", "isnt", "arent",
+    "wasnt", "werent", "couldnt", "wouldnt", "shouldnt", "hasnt", "havent",
+    "hardly", "barely",
+}
+_TOKEN = re.compile(r"[A-Za-z0-9']+|[.!?;:\n]")
+_TAG = re.compile(r"(<em>|</em>)")
 
 QUERIES = [
     # ========== SEARCH SCENARIO 1 ==========
@@ -83,6 +100,56 @@ def phrase_query(text):
     escaped = text.replace("\\", "\\\\").replace('"', '\\"')
     return f'review:"{escaped}"'
 
+def highlight_query(text):
+    """Query used only for highlighting: every query word, stemmed by Solr."""
+    words = [t for t in _TOKEN.findall(text) if t[0].isalnum()]
+    return "review:(" + " OR ".join(words) + ")"
+
+def negation_score(score, highlighted, query):
+    """Apply the fixed negation rule using Solr's highlighted (stemmed) matches.
+
+    Solr decides which original words match the query via the text_en analyzer,
+    and returns those words wrapped in <em> tags. This function only looks at
+    the original tokens around each highlighted match, so no local stemming is
+    needed. Cues that are part of the query itself ("won't" in "won't start")
+    are ignored, and a review is penalised only when every match is negated.
+    """
+    query_cues = set()
+    for t in _TOKEN.findall(query):
+        if t[0].isalnum():
+            word = t.lower().replace("'", "")
+            if word in NEGATIONS:
+                query_cues.add(word)
+
+    negated = False
+    plain = False
+    window = []
+    in_match = False
+    for part in _TAG.split(highlighted or ""):
+        if part == "<em>":
+            in_match = True
+            continue
+        if part == "</em>":
+            in_match = False
+            continue
+        for raw in _TOKEN.findall(part):
+            if not raw[0].isalnum():  # sentence/clause boundary
+                window = []
+                continue
+            word = raw.lower().replace("'", "")
+            if in_match and word not in query_cues:
+                if any(w in NEGATIONS and w not in query_cues for w in window):
+                    negated = True
+                else:
+                    plain = True
+            window.append(word)
+            if len(window) > NEGATION_WINDOW:
+                window.pop(0)
+
+    if negated and not plain:
+        return score * (1 - NEGATION_PENALTY)
+    return score
+
 def run(query, setup):
     cfg = SETUPS[setup]
     vector = embed(query["q"])
@@ -96,13 +163,29 @@ def run(query, setup):
         "wt": "json",
         **cfg["params"],
     }
+    if setup == "negation":
+        params.update({
+            "hl": "true",
+            "hl.fl": "review",
+            "hl.q": highlight_query(query["q"]),
+            "hl.fragsize": "0",
+            "hl.simple.pre": "<em>",
+            "hl.simple.post": "</em>",
+        })
     url = f"http://localhost:8983/solr/{cfg['core']}/select?{urllib.parse.urlencode(params, doseq=True)}"
     try:
         with urllib.request.urlopen(url) as r:
-            return json.load(r)["response"]
+            response = json.load(r)["response"]
     except urllib.error.HTTPError as e:
         sys.exit(f"Solr said: {e.read().decode()}")
 
+    if setup == "negation":
+        highlighting = response.get("highlighting", {})
+        for doc in response["docs"]:
+            snippets = highlighting.get(doc["id"], {}).get("review", [])
+            highlighted = snippets[0] if snippets else doc.get("review", "")
+            doc["score"] = negation_score(doc["score"], highlighted, query["q"])
+    return response
 
 def search(q, setup="semantics", results=RESULTS):
     resp = run({"q": q}, setup)
@@ -112,7 +195,6 @@ def search(q, setup="semantics", results=RESULTS):
         if docid not in best or doc["score"] > best[docid]["score"]:
             best[docid] = doc
     return sorted(best.values(), key=lambda d: d["score"], reverse=True)[:results]
-
 
 if __name__ == "__main__":
     setup = sys.argv[1] if len(sys.argv) > 1 else None
@@ -125,6 +207,8 @@ if __name__ == "__main__":
     qrels = open(os.path.join(out_dir, "qrels.txt"), "w", encoding="utf-8")
     results = open(os.path.join(out_dir, "results.txt"), "w", encoding="utf-8")
     dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id(max) rerank_weight={RERANK_WEIGHT}\n")
+    if SETUP == "negation":
+        dump.write(f"# negation_window={NEGATION_WINDOW} negation_penalty={NEGATION_PENALTY}\n")
 
     for query in QUERIES:
         resp = run(query, setup)

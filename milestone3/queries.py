@@ -170,12 +170,13 @@ def run(query, setup):
     url = f"http://localhost:8983/solr/{cfg['core']}/select?{urllib.parse.urlencode(params, doseq=True)}"
     try:
         with urllib.request.urlopen(url) as r:
-            response = json.load(r)["response"]
+            full = json.load(r)
     except urllib.error.HTTPError as e:
         sys.exit(f"Solr said: {e.read().decode()}")
 
+    response = full["response"]
     if setup == "negation":
-        highlighting = response.get("highlighting", {})
+        highlighting = full.get("highlighting", {})
         for doc in response["docs"]:
             snippets = highlighting.get(doc["id"], {}).get("review", [])
             highlighted = snippets[0] if snippets else doc.get("review", "")

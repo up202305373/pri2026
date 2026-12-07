@@ -1,6 +1,5 @@
 # model=all-MiniLM-L6-v2 score=cosine_similarity top_k=600 group=review_id(max) rerank_weight=0.1
 # negation_window=3 negation_penalty=0.25
-# negation_matches=solr_text_en_highlight
 
 == S1-a [technical issues] q="won't start" found=600 chunks, 30 reviews
 1	1.059237	1140630_29	Steam	['Red Wings: Aces of the Sky']	The game won't start at all. I launch the exe file, game show me the company logo, then the art on the start screen, and then game show me something that looks like "TV noise screen" and the game closes.  (as if something breaks in Unity engine) Upgrade doesn't help me anyway.. reinstall too..Somebody help me please fix this problem...   Anybody have this problem?

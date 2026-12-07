@@ -62,6 +62,13 @@ QUERIES = [
     },
 ]
 
+def text_value(value):
+    """Flatten a Solr field (some basic-core fields are stored as 1-item lists)."""
+    if isinstance(value, list):
+        value = ", ".join(str(item) for item in value)
+    return str(value or "")
+
+
 def run(query, setup):
     cfg = SETUPS[setup]
     q = query.get("q", "*:*")
@@ -102,11 +109,12 @@ if __name__ == "__main__":
         dump.write(header + "\n")
         print(header)
         for rank, doc in enumerate(resp["docs"], start=1):
-            label = doc.get("review") or doc.get("name", "")
+            label = text_value(doc.get("review") or doc.get("name", ""))
+            name = text_value(doc.get("name", ""))
             results.write(f"{query['id']} Q0 {doc['id']} {rank} {doc.get('score', 0):.6f} {setup}\n")
             qrels.write(f"{query['id']} 0 {doc['id']} N\n")
-            dump.write(f"{rank}\t{doc['score']:.6f}\t{doc['id']}\t{doc.get('source', '')}\t{doc.get('name', '')}\t{str(label).replace(chr(10), ' ')}\n")
-            print(f"{doc['id']:<16}{doc.get('score',0):.2f}    {str(label).replace("\n", " ")[:100]}")
+            dump.write(f"{rank}\t{doc['score']:.6f}\t{doc['id']}\t{text_value(doc.get('source', ''))}\t{name}\t{label.replace(chr(10), ' ')}\n")
+            print(f"{doc['id']:<16}{doc.get('score',0):.2f}    {label.replace(chr(10), ' ')[:100]}")
 
     dump.close()
     qrels.close()

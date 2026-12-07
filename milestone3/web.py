@@ -15,13 +15,15 @@ SNIPPET_CHARS = 500
 
 _WORD = re.compile(r"[A-Za-z0-9']+")
 
+def _plain(value):
+    """Turn a Solr field (string or list) into one plain, unescaped line."""
+    if isinstance(value, list):
+        value = ", ".join(str(item) for item in value)
+    return str(value or "")
 
 def _text(value):
     """Render a Solr field (string or list) as one escaped line."""
-    if isinstance(value, list):
-        value = ", ".join(str(item) for item in value)
-    return html.escape(str(value or ""))
-
+    return html.escape(_plain(value))
 
 def _highlight(text, query):
     """Escape ``text`` and wrap query words in <mark>."""
@@ -86,7 +88,7 @@ _CHEVRON = (
 def results(docs, query, setup, elapsed_ms):
     cards = []
     for rank, doc in enumerate(docs, start=1):
-        full = " ".join(str(doc.get("review") or "").split())
+        full = " ".join(_plain(doc.get("review")).split())
         truncated = len(full) > SNIPPET_CHARS
         snippet = full[:SNIPPET_CHARS].rstrip() + "…" if truncated else full
 

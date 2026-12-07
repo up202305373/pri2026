@@ -16,11 +16,6 @@ SETUPS = {
     "negation": {"core": "games_semantics", "params": {}},
 }
 
-SETUP = sys.argv[1] if len(sys.argv) > 1 else None
-if SETUP not in SETUPS:
-    sys.exit(f"usage: queries.py {{{', '.join(SETUPS)}}}")
-OUT_DIR = f"milestone3/results/{SETUP}"
-
 RESULTS = 30
 POOL_MULTIPLIER = 10
 TOP_K = CHUNKS_PER_REVIEW * RESULTS * POOL_MULTIPLIER
@@ -207,7 +202,7 @@ if __name__ == "__main__":
     qrels = open(os.path.join(out_dir, "qrels.txt"), "w", encoding="utf-8")
     results = open(os.path.join(out_dir, "results.txt"), "w", encoding="utf-8")
     dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id(max) rerank_weight={RERANK_WEIGHT}\n")
-    if SETUP == "negation":
+    if setup == "negation":
         dump.write(f"# negation_window={NEGATION_WINDOW} negation_penalty={NEGATION_PENALTY}\n")
 
     for query in QUERIES:

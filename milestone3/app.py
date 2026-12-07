@@ -1,7 +1,7 @@
 """Minimal web UI for the Milestone 3 search system.
 
 Thin front end over the evaluated retrieval modules: ``basic`` and
-``improved`` use ``milestone2/queries.py``; ``semantics`` uses
+``improved`` use ``milestone2/queries.py``; ``semantics`` and ``negation`` use
 ``milestone3/queries.py``. It never writes results/qrels files and exposes no
 retrieval parameters.
 
@@ -35,12 +35,14 @@ SEARCHES = {
     "basic": lambda q: m2queries.search(q, "basic"),
     "improved": lambda q: m2queries.search(q, "improved"),
     "semantics": lambda q: queries.search(q, "semantics"),
+    "negation": lambda q: queries.search(q, "negation"),
 }
 
 SETUP_INFO = (
     ("basic", "Basic", "BM25 over review text"),
     ("improved", "Improved", "phrase match with slop 3"),
     ("semantics", "Semantics", "dense kNN + lexical rerank"),
+    ("negation", "Negation", "negation-aware ranking"),
 )
 DEFAULT_SETUP = "semantics"
 

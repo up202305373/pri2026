@@ -3,7 +3,7 @@ import os
 BASE = os.path.dirname(os.path.abspath(__file__))
 JUDGEMENTS = os.path.join(BASE, "results", "judgements.txt")
 
-SETUPS = ["semantics"]
+SETUPS = ["semantics", "negation"]
 
 QUERY_IDS = ["S1-a", "S1-b", "S1-c",
              "S2-a", "S2-b", "S2-c",

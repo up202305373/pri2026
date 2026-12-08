@@ -203,9 +203,9 @@ def group_chunks(docs, mode="sum"):
         raise ValueError(f"Unknown group_chunks mode {mode!r}")
     return list(grouped.values())
 
-def search(q, setup="semantics", results=RESULTS):
+def search(q, setup="semantics", results=RESULTS, chunk_grouping="sum"):
     resp = run({"q": q}, setup)
-    ranked = group_chunks(resp["docs"])
+    ranked = group_chunks(resp["docs"], mode=chunk_grouping)
     return sorted(ranked, key=lambda d: d["score"], reverse=True)[:results]
 
 if __name__ == "__main__":

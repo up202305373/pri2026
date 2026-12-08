@@ -249,6 +249,9 @@ code {
    Setup pills
    --------------------------------------------------------------- */
 .setup-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
   padding: 0.55rem 1.5rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: #000000;
@@ -263,6 +266,14 @@ code {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.retrieval-setups {
+  flex: 1 1 auto;
+}
+
+.chunk-grouping-setups {
+  margin-left: auto;
 }
 
 .setup {
@@ -606,6 +617,19 @@ code {
 
   .topbar-inner {
     flex-wrap: wrap;
+  }
+
+  .setup-bar {
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .retrieval-setups {
+    flex-basis: 100%;
+  }
+
+  .chunk-grouping-setups {
+    margin-left: auto;
   }
 
   .brand {

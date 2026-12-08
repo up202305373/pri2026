@@ -64,7 +64,30 @@ def _setup_pills(infos, current):
     return "".join(items)
 
 
-def page(query, infos, setup, body):
+def _chunk_grouping_pills(infos, current, enabled):
+    if not enabled:
+        return (
+            '<input type="hidden" name="chunk_grouping" '
+            f'value="{html.escape(current)}" form="search-form">'
+        )
+
+    items = []
+    for name, hint in infos:
+        checked = " checked" if name == current else ""
+        items.append(
+            '<label class="setup">'
+            f'<input type="radio" name="chunk_grouping" '
+            f'value="{html.escape(name)}"{checked} form="search-form">'
+            '<span class="setup-body">'
+            f'<span class="setup-label">{html.escape(name.title())}</span>'
+            f'<span class="setup-hint">{html.escape(hint)}</span>'
+            "</span></label>"
+        )
+    return "".join(items)
+
+
+def page(query, infos, setup, chunk_grouping_infos, chunk_grouping,
+         chunk_grouping_enabled, body):
     """Render the full document around an already-built results body."""
     with open(TEMPLATE, encoding="utf-8") as handle:
         template = Template(handle.read())
@@ -74,6 +97,9 @@ def page(query, infos, setup, body):
         title=html.escape(title),
         q=html.escape(query),
         setup_pills=_setup_pills(infos, setup),
+        chunk_grouping_pills=_chunk_grouping_pills(
+            chunk_grouping_infos, chunk_grouping, chunk_grouping_enabled
+        ),
         body=body,
     )
 
@@ -85,7 +111,7 @@ _CHEVRON = (
 )
 
 
-def results(docs, query, setup, elapsed_ms):
+def results(docs, query, setup, chunk_grouping, elapsed_ms):
     cards = []
     for rank, doc in enumerate(docs, start=1):
         full = " ".join(_plain(doc.get("review")).split())
@@ -130,11 +156,19 @@ def results(docs, query, setup, elapsed_ms):
             "</div></article>"
         )
 
+    grouping_html = ""
+    if chunk_grouping is not None:
+        grouping_html = (
+            '<span class="sep" aria-hidden="true">·</span>'
+            f'<span>chunk grouping <strong>{_text(chunk_grouping)}</strong></span>'
+        )
+
     return (
         '<div class="result-bar">'
         f'<span><strong>{len(docs)}</strong> reviews</span>'
         '<span class="sep" aria-hidden="true">·</span>'
         f'<span>setup <strong>{_text(setup)}</strong></span>'
+        f"{grouping_html}"
         '<span class="sep" aria-hidden="true">·</span>'
         f"<span>{elapsed_ms:.0f} ms</span>"
         "</div>"

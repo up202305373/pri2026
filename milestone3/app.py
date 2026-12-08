@@ -46,6 +46,13 @@ SETUP_INFO = (
 )
 DEFAULT_SETUP = "semantics"
 
+CHUNK_GROUPING = (
+    ("sum", "Sums scores of review chunks"),
+    ("max", "Considers the best chunk"),
+)
+DEFAULT_CHUNK_GROUPING = "sum"
+CHUNKED_SETUPS = {"semantics", "negation"}
+
 STATIC_FILES = {
     "/static/style.css": ("style.css", "text/css; charset=utf-8"),
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -87,9 +94,17 @@ class Handler(BaseHTTPRequestHandler):
         setup = params.get("setup", [DEFAULT_SETUP])[0]
         if setup not in SEARCHES:
             setup = DEFAULT_SETUP
+        chunk_grouping = params.get(
+            "chunk_grouping", [DEFAULT_CHUNK_GROUPING]
+        )[0]
+        if chunk_grouping not in {name for name, _ in CHUNK_GROUPING}:
+            chunk_grouping = DEFAULT_CHUNK_GROUPING
 
-        body, status = self.build_body(q, setup)
-        page = web.page(q, SETUP_INFO, setup, body)
+        body, status = self.build_body(q, setup, chunk_grouping)
+        page = web.page(
+            q, SETUP_INFO, setup, CHUNK_GROUPING, chunk_grouping,
+            setup in CHUNKED_SETUPS, body,
+        )
         data = page.encode("utf-8")
 
         self.send_response(status)
@@ -99,13 +114,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def build_body(self, q, setup):
+    def build_body(self, q, setup, chunk_grouping):
         if not q:
             return web.empty_state(), 200
 
         started = time.perf_counter()
         try:
-            docs = SEARCHES[setup](q)
+            if setup in CHUNKED_SETUPS:
+                docs = queries.search(q, setup, chunk_grouping=chunk_grouping)
+            else:
+                docs = SEARCHES[setup](q)
         except SystemExit as e:
             return web.error(f"Solr error: {e}"), 502
         except urllib.error.URLError as e:
@@ -122,7 +140,11 @@ class Handler(BaseHTTPRequestHandler):
         elapsed_ms = (time.perf_counter() - started) * 1000
         if not docs:
             return web.no_results(q), 200
-        return web.results(docs, q, setup, elapsed_ms), 200
+        return web.results(
+            docs, q, setup,
+            chunk_grouping if setup in CHUNKED_SETUPS else None,
+            elapsed_ms,
+        ), 200
 
     def serve_static(self, filename, content_type):
         path = os.path.join(BASE, "static", filename)

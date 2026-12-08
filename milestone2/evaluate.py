@@ -56,6 +56,50 @@ def load_trec_format(qrels_path, results_path):
         
     return qrels, results
 
+def load_judgements(judgements_path=JUDGEMENTS):
+    grades = {}
+    with open(judgements_path, 'r') as f:
+        for line in f:
+            qid, _, docid, rel = line.strip().split()
+            grades[(qid, docid)] = None if rel == 'N' else int(rel)
+    return grades
+
+def calculate_more_metrics(qid, docs, grades):
+    def precision_at(k, relevant):
+        ranked = docs[:k]
+        ranked_grades = [grades.get((qid, docid)) for docid, _ in ranked]
+        if any(grade is None for grade in ranked_grades):
+            return None
+        return sum(relevant(grade) for grade in ranked_grades) / k
+
+    p10 = precision_at(10, lambda grade: grade > 0)
+    p10_grade2 = precision_at(10, lambda grade: grade == 2)
+    p30_grade2 = precision_at(30, lambda grade: grade == 2)
+
+    top10 = docs[:10]
+    top10_grades = [grades.get((qid, docid)) for docid, _ in top10]
+    if any(grade is None for grade in top10_grades):
+        ndcg10 = None
+    else:
+        ideal_grades = sorted(
+            (
+                grade for (judged_qid, _), grade in grades.items()
+                if judged_qid == qid and grade is not None
+            ),
+            reverse=True,
+        )[:10]
+
+        def dcg(relevance_grades):
+            return sum(
+                (2 ** grade - 1) / np.log2(rank + 2)
+                for rank, grade in enumerate(relevance_grades)
+            )
+
+        ideal_dcg = dcg(ideal_grades)
+        ndcg10 = dcg(top10_grades) / ideal_dcg if ideal_dcg else 0.0
+
+    return p10, p10_grade2, p30_grade2, ndcg10
+
 def calculate_metrics(qrels, results, k=10):
     average_precisions = []
     precisions_at_k = []
@@ -179,6 +223,35 @@ if __name__ == "__main__":
     os.remove("tmp_qrels.txt")
     os.remove("tmp_results.txt")
 
+    grades = load_judgements()
+    ranked_results = {}
+    additional_metrics = {}
+    for setup in ["basic", "improved"]:
+        d = os.path.join(BASE, "results", setup)
+        _, ranked_results[setup] = load_trec_format(
+            os.path.join(d, "qrels.txt"),
+            os.path.join(d, "results.txt"),
+        )
+        additional_metrics[setup] = {
+            qid: calculate_more_metrics(
+                qid, ranked_results[setup].get(qid, []), grades
+            )
+            for qid in QUERY_IDS
+        }
+
+    def format_metric(value):
+        return "N/A" if value is None else f"{value:.4f}"
+
+    for qid in QUERY_IDS:
+        for setup in ["basic", "improved"]:
+            p10, p10_grade2, p30_grade2, ndcg10 = additional_metrics[setup][qid]
+            print(
+                f"{setup:<9} {qid:<6} P@10={format_metric(p10)}  "
+                f"P@10 (grade 2)={format_metric(p10_grade2)}  "
+                f"P@30 (grade 2)={format_metric(p30_grade2)}  "
+                f"nDCG@10={format_metric(ndcg10)}"
+            )
+
     for qid in QUERY_IDS:
         b_recs, b_precs = curves["basic"][qid]
         _, i_precs = curves["improved"][qid]
@@ -197,10 +270,30 @@ if __name__ == "__main__":
     print(f"=== Basic Setup ===")
     print(f"MAP: {b_map:.4f}")
     print(f"P@30: {b_p30:.4f}")
+    for index, name in enumerate(
+        ["P@10", "P@10 (grade 2)", "P@30 (grade 2)", "nDCG@10"]
+    ):
+        values = [metrics[index] for metrics in additional_metrics["basic"].values()]
+        score = (
+            sum(values) / len(values)
+            if values and all(value is not None for value in values)
+            else None
+        )
+        print(f"{name}: {format_metric(score)}")
     
     print(f"\n=== Improved Setup ===")
     print(f"MAP: {i_map:.4f}")
     print(f"P@30: {i_p30:.4f}")
+    for index, name in enumerate(
+        ["P@10", "P@10 (grade 2)", "P@30 (grade 2)", "nDCG@10"]
+    ):
+        values = [metrics[index] for metrics in additional_metrics["improved"].values()]
+        score = (
+            sum(values) / len(values)
+            if values and all(value is not None for value in values)
+            else None
+        )
+        print(f"{name}: {format_metric(score)}")
 
     plot_pr_curve(b_recs, b_precs, i_precs, IMAGES)
 

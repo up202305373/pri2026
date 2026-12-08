@@ -1,3 +1,4 @@
+import math
 import os
 import tempfile
 from collections import defaultdict
@@ -7,7 +8,7 @@ import matplotlib.pyplot as plt
 BASE = os.path.dirname(os.path.abspath(__file__))
 JUDGEMENTS = os.path.join(BASE, "results", "judgements.txt")
 
-SETUPS = ["semantics", "negation", "semantics-sum", "negation-sum"]
+SETUPS = ["semantics", "negation", "semantics-max", "negation-max"]
 
 QUERY_IDS = ["S1-a", "S1-b", "S1-c",
              "S2-a", "S2-b", "S2-c",
@@ -63,6 +64,50 @@ def load_trec_format(qrels_path, results_path):
     return qrels, results
 
 
+def load_judgements(judgements_path=JUDGEMENTS):
+    grades = {}
+    with open(judgements_path) as f:
+        for line in f:
+            qid, _, docid, rel = line.strip().split()
+            grades[(qid, docid)] = None if rel == "N" else int(rel)
+    return grades
+
+
+def calculate_more_metrics(qid, docs, grades):
+    def precision_at(k, relevant):
+        ranked_grades = [grades.get((qid, docid)) for docid, _ in docs[:k]]
+        if any(grade is None for grade in ranked_grades):
+            return None
+        return sum(relevant(grade) for grade in ranked_grades) / k
+
+    p10 = precision_at(10, lambda grade: grade > 0)
+    p10_grade2 = precision_at(10, lambda grade: grade == 2)
+    p30_grade2 = precision_at(30, lambda grade: grade == 2)
+
+    top10_grades = [grades.get((qid, docid)) for docid, _ in docs[:10]]
+    if any(grade is None for grade in top10_grades):
+        ndcg10 = None
+    else:
+        ideal_grades = sorted(
+            (
+                grade for (judged_qid, _), grade in grades.items()
+                if judged_qid == qid and grade is not None
+            ),
+            reverse=True,
+        )[:10]
+
+        def dcg(relevance_grades):
+            return sum(
+                (2 ** grade - 1) / math.log2(rank + 2)
+                for rank, grade in enumerate(relevance_grades)
+            )
+
+        ideal_dcg = dcg(ideal_grades)
+        ndcg10 = dcg(top10_grades) / ideal_dcg if ideal_dcg else 0.0
+
+    return p10, p10_grade2, p30_grade2, ndcg10
+
+
 def calculate_metrics(qrels, results, k=K):
     average_precisions = []
     precisions_at_k = []
@@ -72,7 +117,7 @@ def calculate_metrics(qrels, results, k=K):
     for qid, docs in results.items():
         if qid not in qrels:
             continue
-        # Binary relevance for now; graded weighting comes later.
+        # MAP and PR metrics treat grades 1 and 2 as equally relevant.
         relevant_docs = {docid for docid, rel in qrels[qid].items() if rel > 0}
         total_rel = len(relevant_docs)
         if total_rel == 0:
@@ -182,6 +227,20 @@ if __name__ == "__main__":
         paths[setup] = (qrels_path, results_path)
 
     qids = query_ids(paths.values())
+    grades = load_judgements()
+    additional_metrics = {}
+    for setup, (qrels_path, results_path) in paths.items():
+        _, ranked_results = load_trec_format(qrels_path, results_path)
+        additional_metrics[setup] = {
+            qid: calculate_more_metrics(
+                qid, ranked_results.get(qid, []), grades
+            )
+            for qid in qids
+        }
+
+    def format_metric(value):
+        return "N/A" if value is None else f"{value:.4f}"
+
     curves = {}
 
     for setup in SETUPS:
@@ -199,6 +258,13 @@ if __name__ == "__main__":
                 m, p30, recs, precs = calculate_metrics(qrels, res, k=K)
             curves[setup][qid] = (recs, precs)
             print(f"{setup:<14} {qid:<6} AP={m:.4f}  P@{K}={p30:.4f}")
+            p10, p10_grade2, p30_grade2, ndcg10 = additional_metrics[setup][qid]
+            print(
+                f"{'':<14} {qid:<6} P@10={format_metric(p10)}  "
+                f"P@10 (grade 2)={format_metric(p10_grade2)}  "
+                f"P@30 (grade 2)={format_metric(p30_grade2)}  "
+                f"nDCG@10={format_metric(ndcg10)}"
+            )
 
     overall = {}
     for setup in SETUPS:
@@ -209,6 +275,18 @@ if __name__ == "__main__":
         print(f"\n=== {setup} ===")
         print(f"MAP: {m:.4f}")
         print(f"P@{K}: {p30:.4f}")
+        for index, name in enumerate(
+            ["P@10", "P@10 (grade 2)", "P@30 (grade 2)", "nDCG@10"]
+        ):
+            values = [
+                metrics[index] for metrics in additional_metrics[setup].values()
+            ]
+            score = (
+                sum(values) / len(values)
+                if values and all(value is not None for value in values)
+                else None
+            )
+            print(f"{name}: {format_metric(score)}")
 
     plot_pr_curve(recs, overall, IMAGES)
     for qid in qids:

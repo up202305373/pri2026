@@ -1,0 +1,20 @@
+# model=all-MiniLM-L6-v2 score=cosine_similarity top_k=600 group=review_id(max) rerank_weight=0.1
+# direction_window=5 bonus=0.2 penalty=0.2
+
+== S1-a [technical issues] q="won't start" found=0 chunks, 0 reviews
+
+== S1-b [technical issues] q='crashes boot' found=0 chunks, 0 reviews
+
+== S1-c [technical issues] q='stuck loading' found=0 chunks, 0 reviews
+
+== S2-a [aspect-based opinions] q='great soundtrack' found=0 chunks, 0 reviews
+
+== S2-b [aspect-based opinions] q='amazing music' found=0 chunks, 0 reviews
+
+== S2-c [aspect-based opinions] q='best sound' found=0 chunks, 0 reviews
+
+== S3-a [game comparison] q='original better' found=0 chunks, 0 reviews
+
+== S3-b [game comparison] q='sequel worse' found=0 chunks, 0 reviews
+
+== S3-c [game comparison] q='downgrade original' found=0 chunks, 0 reviews

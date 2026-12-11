@@ -36,6 +36,7 @@ SEARCHES = {
     "improved": lambda q: m2queries.search(q, "improved"),
     "semantics": lambda q: queries.search(q, "semantics"),
     "negation": lambda q: queries.search(q, "negation"),
+    "direction": lambda q: queries.search(q, "direction"),
 }
 
 SETUP_INFO = (
@@ -43,6 +44,7 @@ SETUP_INFO = (
     ("improved", "Improved", "phrase match with slop 3"),
     ("semantics", "Semantics", "dense kNN + lexical rerank"),
     ("negation", "Negation", "negation-aware ranking"),
+    ("direction", "Direction", "original/sequel comparison direction"),
 )
 DEFAULT_SETUP = "semantics"
 

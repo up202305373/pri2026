@@ -8,12 +8,14 @@ from sentence_transformers import SentenceTransformer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from prepare_solr import CHUNKS_PER_REVIEW
+import direction
 
 MODEL = SentenceTransformer("all-MiniLM-L6-v2")
 
 SETUPS = {
     "semantics": {"core": "games_semantics", "params": {}},
     "negation": {"core": "games_semantics", "params": {}},
+    "direction": {"core": "games_semantics", "params": {}},
 }
 
 RESULTS = 30
@@ -181,6 +183,13 @@ def run(query, setup):
             snippets = highlighting.get(doc["id"], {}).get("review", [])
             highlighted = snippets[0] if snippets else doc.get("review", "")
             doc["score"] = negation_score(doc["score"], highlighted, query["q"])
+    if setup == "direction":
+        # Same rule for every query: it only acts when the query itself states
+        # an old/new comparison direction (see direction.py).
+        query_stance = direction.stance(query["q"])
+        for doc in response["docs"]:
+            doc["score"] = direction.direction_score(
+                doc["score"], doc.get("review", ""), query_stance)
     return response
 
 def group_chunks(docs, mode="sum"):
@@ -221,6 +230,9 @@ if __name__ == "__main__":
     dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id(max) rerank_weight={RERANK_WEIGHT}\n")
     if setup == "negation":
         dump.write(f"# negation_window={NEGATION_WINDOW} negation_penalty={NEGATION_PENALTY}\n")
+
+    if setup == "direction":
+        dump.write(f"# direction_window={direction.WINDOW} bonus={direction.DIRECTION_BONUS} penalty={direction.DIRECTION_PENALTY}\n")
 
     for query in QUERIES:
         resp = run(query, setup)

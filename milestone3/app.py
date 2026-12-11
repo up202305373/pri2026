@@ -1,9 +1,9 @@
 """Minimal web UI for the Milestone 3 search system.
 
 Thin front end over the evaluated retrieval modules: ``basic`` and
-``improved`` use ``milestone2/queries.py``; ``semantics`` and ``negation`` use
-``milestone3/queries.py``. It never writes results/qrels files and exposes no
-retrieval parameters.
+``improved`` use ``milestone2/queries.py``; the M3 setups (``semantics``,
+``negation``, ``direction``, ``everything``) use ``milestone3/queries.py``.
+It never writes results/qrels files and exposes no retrieval parameters.
 
 Usage:
     python milestone3/app.py [port]
@@ -37,6 +37,7 @@ SEARCHES = {
     "semantics": lambda q: queries.search(q, "semantics"),
     "negation": lambda q: queries.search(q, "negation"),
     "direction": lambda q: queries.search(q, "direction"),
+    "everything": lambda q: queries.search(q, "everything"),
 }
 
 SETUP_INFO = (
@@ -44,7 +45,8 @@ SETUP_INFO = (
     ("improved", "Improved", "phrase match with slop 3"),
     ("semantics", "Semantics", "dense kNN + lexical rerank"),
     ("negation", "Negation", "negation-aware ranking"),
-    ("direction", "Direction", "original/sequel comparison direction"),
+    ("direction", "Direction", "direction of comparison analyzer"),
+    ("everything", "Everything", "negation + direction ranking"),
 )
 DEFAULT_SETUP = "semantics"
 
@@ -53,7 +55,7 @@ CHUNK_GROUPING = (
     ("max", "Considers the best chunk"),
 )
 DEFAULT_CHUNK_GROUPING = "sum"
-CHUNKED_SETUPS = {"semantics", "negation", "direction"}
+CHUNKED_SETUPS = {"semantics", "negation", "direction", "everything"}
 
 STATIC_FILES = {
     "/static/style.css": ("style.css", "text/css; charset=utf-8"),

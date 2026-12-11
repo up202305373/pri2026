@@ -15,6 +15,7 @@ SETUPS = {
     "semantics": {"core": "games_semantics", "params": {}},
     "negation": {"core": "games_semantics", "params": {}},
     "direction": {"core": "games_semantics", "params": {}},
+    "everything": {"core": "games_semantics", "params": {}},
 }
 
 RESULTS = 30
@@ -299,7 +300,7 @@ def run(query, setup):
         "wt": "json",
         **cfg["params"],
     }
-    if setup == "negation":
+    if setup == "negation" or setup == "everything":
         params.update({
             "hl": "true",
             "hl.fl": "review",
@@ -316,13 +317,13 @@ def run(query, setup):
         sys.exit(f"Solr said: {e.read().decode()}")
 
     response = full["response"]
-    if setup == "negation":
+    if setup == "negation" or setup == "everything":
         highlighting = full.get("highlighting", {})
         for doc in response["docs"]:
             snippets = highlighting.get(doc["id"], {}).get("review", [])
             highlighted = snippets[0] if snippets else doc.get("review", "")
             doc["score"] = negation_score(doc["score"], highlighted, query["q"])
-    if setup == "direction":
+    if setup == "direction" or setup == "everything":
         # Same rule for every query: it only acts when the query itself states
         # an old/new comparison direction (see the constants above).
         query_stance = direction_stance(query["q"])
@@ -332,7 +333,7 @@ def run(query, setup):
             )
     return response
 
-def group_chunks(docs, mode="sum"):
+def group_chunks(docs, mode="max"):
     """One doc per review_id: max keeps the best chunk, sum keeps it as the representative but uses the summed chunk score."""
     grouped = {}
     totals = {}
@@ -368,9 +369,9 @@ if __name__ == "__main__":
     qrels = open(os.path.join(out_dir, "qrels.txt"), "w", encoding="utf-8")
     results = open(os.path.join(out_dir, "results.txt"), "w", encoding="utf-8")
     dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id(max) rerank_weight={RERANK_WEIGHT}\n")
-    if setup == "negation":
+    if setup == "negation" or setup == "everything":
         dump.write(f"# negation_window={NEGATION_WINDOW} negation_penalty={NEGATION_PENALTY}\n")
-    if setup == "direction":
+    if setup == "direction" or setup == "everything":
         dump.write(f"# direction_window={DIRECTION_WINDOW} bonus={DIRECTION_BONUS} penalty={DIRECTION_PENALTY}\n")
 
     for query in QUERIES:

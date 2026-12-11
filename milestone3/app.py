@@ -53,7 +53,7 @@ CHUNK_GROUPING = (
     ("max", "Considers the best chunk"),
 )
 DEFAULT_CHUNK_GROUPING = "sum"
-CHUNKED_SETUPS = {"semantics", "negation"}
+CHUNKED_SETUPS = {"semantics", "negation", "direction"}
 
 STATIC_FILES = {
     "/static/style.css": ("style.css", "text/css; charset=utf-8"),

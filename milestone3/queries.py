@@ -8,7 +8,6 @@ from sentence_transformers import SentenceTransformer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from prepare_solr import CHUNKS_PER_REVIEW
-import direction
 
 MODEL = SentenceTransformer("all-MiniLM-L6-v2")
 
@@ -35,58 +34,145 @@ NEGATIONS = {
 _TOKEN = re.compile(r"[A-Za-z0-9']+|[.!?;:\n]")
 _TAG = re.compile(r"(<em>|</em>)")
 
-QUERIES = [
-    # ========== SEARCH SCENARIO 1 ==========
-    {
-        "id": "S1-a",
-        "scenario": "technical issues",
-        "q": "won't start"
-    },
-    {
-        "id": "S1-b",
-        "scenario": "technical issues",
-        "q": "crashes boot"
-    },
-    {
-        "id": "S1-c",
-        "scenario": "technical issues",
-        "q": "stuck loading"
-    },
+# ---------------------------------------------------------------------------
+# Direction-of-comparison ranking
+#
+# Dense embeddings put "the original is better" and "the sequel is better"
+# close together, so S3-style queries retrieve comparisons with the wrong
+# polarity. This extracts which side of an original/sequel comparison a text
+# favours ("old" or "new") and re-weights scores. The rule is identical for
+# every query and review, triggers on query content rather than query ids,
+# and leaves queries without an old/new polarity pair untouched.
+# ---------------------------------------------------------------------------
 
-    # ========== SEARCH SCENARIO 2 ==========
-    {
-    "id": "S2-a",
-        "scenario": "aspect-based opinions",
-        "q": "great soundtrack"
-    },
-    {
-    "id": "S2-b",
-        "scenario": "aspect-based opinions",
-        "q": "amazing music"
-    },
-    {
-    "id": "S2-c",
-        "scenario": "aspect-based opinions",
-        "q": "best sound"
-    },
+DIRECTION_WINDOW = 5 # max token distance between polarity and entity
+DIRECTION_NEGATION_LOOKBACK = 3
+DIRECTION_BONUS = 0.20
+DIRECTION_PENALTY = 0.20
 
-    # ========== SEARCH SCENARIO 3 ==========
-    {
-        "id": "S3-a",
-        "scenario": "game comparison",
-        "q": "original better"
-    },
-    {
-        "id": "S3-b",
-        "scenario": "game comparison",
-        "q": "sequel worse"
-    },
-    {
-        "id": "S3-c",
-        "scenario": "game comparison",
-        "q": "downgrade original"
-    },
-]
+OLD = "old"
+NEW = "new"
+OPPOSITE = {OLD: NEW, NEW: OLD}
+
+OLD_TERMS = {"original", "originals", "predecessor", "previous", "older", "prior"}
+NEW_TERMS = {"sequel", "sequels", "successor", "newer", "latest", "followup"}
+FIRST_NOUNS = {"game", "one", "entry", "part", "installment", "title", "version"}
+
+POSITIVE = {"better", "best", "superior", "improved", "improvement", "prefer",
+            "preferred", "stronger", "greater", "beats", "outperforms"}
+NEGATIVE = {"worse", "worst", "inferior", "weaker", "disappointing",
+            "disappointed", "ruined", "lackluster"}
+RELATIONAL_NEGATIVE = {"downgrade", "downgraded", "regression", "regressed"}
+
+OBJECT_MARKERS = {"than", "as", "from", "to", "over"}
+DIRECTION_NEGATIONS = {
+    "not", "no", "never", "without", "cannot", "cant", "wont", "doesnt", "dont",
+    "didnt", "isnt", "arent", "wasnt", "werent", "couldnt", "wouldnt",
+    "shouldnt", "hasnt", "havent", "hardly", "barely",
+}
+_DIRECTION_TOKEN = re.compile(r"[A-Za-z0-9']+|[.!?;\n]")
+
+def _direction_sentences(text):
+    """Yield lists of normalised tokens, one list per sentence/clause."""
+    sentence = []
+    for raw in _DIRECTION_TOKEN.findall(text or ""):
+        if not raw[0].isalnum():
+            if sentence:
+                yield sentence
+            sentence = []
+            continue
+        sentence.append(raw.lower().replace("'", ""))
+    if sentence:
+        yield sentence
+
+def _direction_entities(tokens):
+    """Return {token_index: OLD|NEW} for every entity mention."""
+    found = {}
+    for i, tok in enumerate(tokens):
+        if tok in OLD_TERMS:
+            found[i] = OLD
+        elif tok in NEW_TERMS:
+            found[i] = NEW
+        elif tok == "first" and i + 1 < len(tokens) and tokens[i + 1] in FIRST_NOUNS:
+            found[i] = OLD
+    return found
+
+def _direction_polarities(tokens):
+    """Return [(index, sign, relational)] for every polarity word."""
+    found = []
+    for i, tok in enumerate(tokens):
+        if tok in POSITIVE:
+            sign, relational = 1, False
+        elif tok in NEGATIVE:
+            sign, relational = -1, False
+        elif tok in RELATIONAL_NEGATIVE:
+            sign, relational = -1, True
+        else:
+            continue
+        window = tokens[max(0, i - DIRECTION_NEGATION_LOOKBACK):i]
+        if any(t in DIRECTION_NEGATIONS for t in window):
+            sign = -sign
+        found.append((i, sign, relational))
+    return found
+
+def direction_stance_counts(text):
+    """Count how often `text` favours the old and the new game."""
+    counts = {OLD: 0, NEW: 0}
+    for tokens in _direction_sentences(text):
+        entities = _direction_entities(tokens)
+        if not entities:
+            continue
+        polarities = _direction_polarities(tokens)
+        polarity_positions = [p[0] for p in polarities]
+        for p_idx, sign, relational in polarities:
+            for e_idx, entity in entities.items():
+                if abs(e_idx - p_idx) > DIRECTION_WINDOW:
+                    continue
+                lo, hi = sorted((p_idx, e_idx))
+                if any(lo < q < hi for q in polarity_positions):
+                    continue  # a nearer polarity word owns this entity
+                if p_idx < e_idx:
+                    between = tokens[p_idx + 1:e_idx]
+                else:
+                    between = tokens[max(0, e_idx - 2):e_idx]
+                object_mode = relational or any(
+                    t in OBJECT_MARKERS for t in between
+                )
+                if object_mode:
+                    favoured = OPPOSITE[entity] if sign > 0 else entity
+                else:
+                    favoured = entity if sign > 0 else OPPOSITE[entity]
+                counts[favoured] += 1
+    return counts
+
+def direction_stance(text):
+    """Return OLD, NEW or None (no evidence, or evidence for both sides)."""
+    counts = direction_stance_counts(text)
+    if counts[OLD] > counts[NEW]:
+        return OLD
+    if counts[NEW] > counts[OLD]:
+        return NEW
+    return None
+
+def direction_score(score, review_text, query_stance):
+    """Boost reviews whose stance matches the query, penalise opposite ones."""
+    if query_stance is None:
+        return score
+    review_stance = direction_stance(review_text)
+    if review_stance is None:
+        return score
+    if review_stance == query_stance:
+        return score * (1 + DIRECTION_BONUS)
+    return score * (1 - DIRECTION_PENALTY)
+
+# ---------------------------------------------------------------------------
+# Negation-aware ranking
+#
+# Solr's BM25 and kNN ranking treat "won't start" and "will start" as equally relevant,
+# so this applies a fixed penalty to reviews whose highlighted matches are all negated. 
+# The rule is identical for every query and review, triggers on query content rather 
+# than query ids, and leaves queries without negation cues untouched.
+# ---------------------------------------------------------------------------
 
 def embed(text):
     """Unit-normalised query vector, in the [f1,f2,...] form Solr expects."""
@@ -147,6 +233,59 @@ def negation_score(score, highlighted, query):
         return score * (1 - NEGATION_PENALTY)
     return score
 
+QUERIES = [
+    # ========== SEARCH SCENARIO 1 ==========
+    {
+        "id": "S1-a",
+        "scenario": "technical issues",
+        "q": "won't start"
+    },
+    {
+        "id": "S1-b",
+        "scenario": "technical issues",
+        "q": "crashes boot"
+    },
+    {
+        "id": "S1-c",
+        "scenario": "technical issues",
+        "q": "stuck loading"
+    },
+
+    # ========== SEARCH SCENARIO 2 ==========
+    {
+    "id": "S2-a",
+        "scenario": "aspect-based opinions",
+        "q": "great soundtrack"
+    },
+    {
+    "id": "S2-b",
+        "scenario": "aspect-based opinions",
+        "q": "amazing music"
+    },
+    {
+    "id": "S2-c",
+        "scenario": "aspect-based opinions",
+        "q": "best sound"
+    },
+
+    # ========== SEARCH SCENARIO 3 ==========
+    {
+        "id": "S3-a",
+        "scenario": "game comparison",
+        "q": "original better"
+    },
+    {
+        "id": "S3-b",
+        "scenario": "game comparison",
+        "q": "sequel worse"
+    },
+    {
+        "id": "S3-c",
+        "scenario": "game comparison",
+        "q": "downgrade original"
+    },
+]
+
 def run(query, setup):
     cfg = SETUPS[setup]
     vector = embed(query["q"])
@@ -185,11 +324,12 @@ def run(query, setup):
             doc["score"] = negation_score(doc["score"], highlighted, query["q"])
     if setup == "direction":
         # Same rule for every query: it only acts when the query itself states
-        # an old/new comparison direction (see direction.py).
-        query_stance = direction.stance(query["q"])
+        # an old/new comparison direction (see the constants above).
+        query_stance = direction_stance(query["q"])
         for doc in response["docs"]:
-            doc["score"] = direction.direction_score(
-                doc["score"], doc.get("review", ""), query_stance)
+            doc["score"] = direction_score(
+                doc["score"], doc.get("review", ""), query_stance
+            )
     return response
 
 def group_chunks(docs, mode="sum"):
@@ -230,9 +370,8 @@ if __name__ == "__main__":
     dump.write(f"# model=all-MiniLM-L6-v2 score=cosine_similarity top_k={TOP_K} group=review_id(max) rerank_weight={RERANK_WEIGHT}\n")
     if setup == "negation":
         dump.write(f"# negation_window={NEGATION_WINDOW} negation_penalty={NEGATION_PENALTY}\n")
-
     if setup == "direction":
-        dump.write(f"# direction_window={direction.WINDOW} bonus={direction.DIRECTION_BONUS} penalty={direction.DIRECTION_PENALTY}\n")
+        dump.write(f"# direction_window={DIRECTION_WINDOW} bonus={DIRECTION_BONUS} penalty={DIRECTION_PENALTY}\n")
 
     for query in QUERIES:
         resp = run(query, setup)

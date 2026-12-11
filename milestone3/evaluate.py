@@ -6,9 +6,16 @@ from collections import defaultdict
 import matplotlib.pyplot as plt
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(BASE)
 JUDGEMENTS = os.path.join(BASE, "results", "judgements.txt")
+M2_JUDGEMENTS = os.path.join(ROOT, "milestone2", "results", "judgements.txt")
 
-SETUPS = ["semantics-sum", "negation-sum", "direction-sum", "everything-sum", "semantics-max", "negation-max", "direction-max", "everything-max"]
+M2_SETUPS = ["basic", "improved"]
+M3_SETUPS = [
+    "semantics-sum", "negation-sum", "direction-sum", "everything-sum",
+    "semantics-max", "negation-max", "direction-max", "everything-max",
+]
+SETUPS = M2_SETUPS + M3_SETUPS
 
 QUERY_IDS = ["S1-a", "S1-b", "S1-c",
              "S2-a", "S2-b", "S2-c",
@@ -18,11 +25,18 @@ IMAGES = os.path.join(BASE, "images")
 PER_QUERY = os.path.join(IMAGES, "per_query")
 K = 30
 
-def sync_qrels(qrels_path):
+def setup_dir(setup):
+    milestone = "milestone2" if setup in M2_SETUPS else "milestone3"
+    return os.path.join(ROOT, milestone, "results", setup)
+
+def judgements_for(setup):
+    return M2_JUDGEMENTS if setup in M2_SETUPS else JUDGEMENTS
+
+def sync_qrels(qrels_path, judgements_path=JUDGEMENTS):
     """Fill qrels.txt from judgements; add any missing retrieved docs as N."""
     grades = {}
-    if os.path.exists(JUDGEMENTS):
-        with open(JUDGEMENTS) as f:
+    if os.path.exists(judgements_path):
+        with open(judgements_path) as f:
             for line in f:
                 qid, _, docid, rel = line.split()
                 grades[(qid, docid)] = rel
@@ -30,7 +44,7 @@ def sync_qrels(qrels_path):
     with open(qrels_path) as f:
         entries = [line.split() for line in f if line.strip()]
 
-    with open(JUDGEMENTS, "a") as f:
+    with open(judgements_path, "a") as f:
         for qid, _, docid, _ in entries:
             if (qid, docid) not in grades:
                 f.write(f"{qid} 0 {docid} N\n")
@@ -220,20 +234,22 @@ if __name__ == "__main__":
 
     paths = {}
     for setup in SETUPS:
-        d = os.path.join(BASE, "results", setup)
+        d = setup_dir(setup)
         qrels_path = os.path.join(d, "qrels.txt")
         results_path = os.path.join(d, "results.txt")
-        sync_qrels(qrels_path)
+        sync_qrels(qrels_path, judgements_for(setup))
         paths[setup] = (qrels_path, results_path)
 
     qids = query_ids(paths.values())
-    grades = load_judgements()
+    grades_by_setup = {
+        setup: load_judgements(judgements_for(setup)) for setup in SETUPS
+    }
     additional_metrics = {}
     for setup, (qrels_path, results_path) in paths.items():
         _, ranked_results = load_trec_format(qrels_path, results_path)
         additional_metrics[setup] = {
             qid: calculate_more_metrics(
-                qid, ranked_results.get(qid, []), grades
+                qid, ranked_results.get(qid, []), grades_by_setup[setup]
             )
             for qid in qids
         }

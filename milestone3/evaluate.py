@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 BASE = os.path.dirname(os.path.abspath(__file__))
 JUDGEMENTS = os.path.join(BASE, "results", "judgements.txt")
 
-SETUPS = ["semantics", "negation", "semantics-max", "negation-max"]
+SETUPS = ["semantics", "negation", "semantics-sum", "negation-sum", "direction"]
 
 QUERY_IDS = ["S1-a", "S1-b", "S1-c",
              "S2-a", "S2-b", "S2-c",

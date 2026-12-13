@@ -1,4 +1,4 @@
-.PHONY: all process stats clean
+.PHONY: all process stats clean split solr-start solr-index-basic solr-index-improved solr-index-semantics solr-count solr-stop web
 
 all: process stats split solr-start solr-index-basic solr-index-improved
 
@@ -56,3 +56,7 @@ solr-count:
 
 solr-stop:
 	docker stop pri_solr
+
+web:
+	@echo "Starting web UI on http://127.0.0.1:8000"
+	python3 milestone3/app.py

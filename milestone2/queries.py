@@ -79,7 +79,10 @@ def run(query, setup):
         "df": query.get("df", "review"),
         "fq": query.get("fq", "doc_type:review"),
         "rows": query.get("rows", 30),
-        "fl": query.get("fl", "id,name,App_ID,source,recommend,review,score"),
+        "fl": query.get(
+            "fl",
+            "id,name,App_ID,source,recommend,user,post_date,playtime,review,score",
+        ),
         "wt": "json",
         **cfg["params"],
     }

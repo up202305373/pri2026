@@ -294,7 +294,7 @@ def run(query, setup):
         "q": f"{{!knn f=review_vector topK={TOP_K}}}{vector}",
         "fq": "doc_type:review",
         "rows": TOP_K,
-        "fl": "id,review_id,name,App_ID,source,review,score",
+        "fl": "id,review_id,name,App_ID,source,user,post_date,playtime,review,score",
         "rq": f"{{!rerank reRankQuery=$rerankQuery reRankDocs={RERANK_DOCS} reRankWeight={RERANK_WEIGHT}}}",
         "rerankQuery": phrase_query(query["q"]),
         "wt": "json",

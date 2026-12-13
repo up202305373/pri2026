@@ -25,6 +25,27 @@ def _text(value):
     """Render a Solr field (string or list) as one escaped line."""
     return html.escape(_plain(value))
 
+
+def _review_metadata(doc):
+    items = []
+    for key, label in (("user", "User"), ("post_date", "Date")):
+        value = doc.get(key)
+        text = _plain(value).strip() if value is not None else ""
+        if text:
+            items.append(f"<span>{label}: {html.escape(text)}</span>")
+
+    playtime = doc.get("playtime")
+    if playtime is not None and playtime != "":
+        if isinstance(playtime, (int, float)):
+            text = f"{playtime:g}"
+        else:
+            text = _plain(playtime).strip()
+        if text:
+            items.append(f'<span>Playtime: {html.escape(text)} min</span>')
+
+    return "".join(items)
+
+
 def _highlight(text, query):
     """Escape ``text`` and wrap query words in <mark>."""
     tokens = sorted(
@@ -119,8 +140,7 @@ def results(docs, query, setup, chunk_grouping, elapsed_ms):
         snippet = full[:SNIPPET_CHARS].rstrip() + "…" if truncated else full
 
         game = _text(doc.get("name")) or "Unknown game"
-        source = _text(doc.get("source"))
-        source_html = f'<span class="source">{source}</span>' if source else ""
+        metadata_html = _review_metadata(doc)
         docid = _text(doc.get("review_id", doc.get("id")))
 
         if truncated:
@@ -148,7 +168,10 @@ def results(docs, query, setup, chunk_grouping, elapsed_ms):
             f'<div class="rank" aria-hidden="true">{rank}</div>'
             '<div class="content">'
             '<div class="result-head">'
-            f'<h2 class="game">{game}{source_html}</h2>'
+            '<div class="result-title">'
+            f'<h2 class="game">Game: {game}</h2>'
+            f'<div class="review-meta">{metadata_html}</div>'
+            '</div>'
             f'<span class="score" title="Retrieval score">{doc.get("score", 0):.4f}</span>'
             "</div>"
             f"{review_html}"

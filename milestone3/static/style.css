@@ -403,25 +403,37 @@ code {
 
 .result-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  min-height: 2.7rem;
 }
 
-.game {
-  margin: 0;
+.result-title {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.8rem;
+  min-width: 0;
+  color: var(--text);
   font-size: 1rem;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
-.source {
-  margin-left: 0.55rem;
-  color: var(--faint);
-  font-size: 0.68rem;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.game {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.8rem;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .score {

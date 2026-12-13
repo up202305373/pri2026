@@ -208,7 +208,7 @@ def plot_pr_curve(recall_levels, curves, output_dir):
     plt.ylabel("Interpolated Precision")
     plt.legend()
     plt.grid(True)
-    plt.ylim([0.0, 1.05])
+    plt.ylim([0.6, 1.05])
     plt.xlim([0.0, 1.0])
     plt.savefig(os.path.join(output_dir, "pr_curve.png"))
     plt.close()
